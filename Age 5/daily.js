@@ -5,7 +5,7 @@ const daily = (() => {
   const titles = {
     speak:"নিজে নাম বলো", say:"নিজে নাম বলো", trace:"আঙুল দিয়ে আঁকো",
     match:"জোড়া মেলাও", find:"শুনে খুঁজে দাও", sound:"কে ঠিক বলেছে?",
-    compare:"পার্থক্যটা দেখো", clue:"ধাঁধা শুনে খোঁজো"
+    compare:"পার্থক্যটা দেখো", clue:"ধাঁধা শুনে খোঁজো", story:"অক্ষরের গল্প", dots:"ফোঁটা গোয়েন্দা"
   };
   for (const id of "pencil sun moon which point tip watch touch later mouth done rest yourturn compare repeat start".split(" ")) {
     banglaClips.add("daily-" + id);
@@ -19,16 +19,16 @@ const daily = (() => {
   let session = null, draft = null, boardPair, adult = false, saveFailed = false;
   const step = () => session.steps[session.index];
   const isQuestion = s => ["match","sound","find","clue"].includes(s.type);
-  const canAdvance = s => s.done || s.type==="trace" || s.type==="compare";
+  const canAdvance = s => s.done || ["trace","compare","story"].includes(s.type);
   const scored = s => !s.retry && ["match","sound","find"].includes(s.type);
 
   function restore() {
     try {
       const d = JSON.parse(localStorage.getItem(key));
       if (d?.day === today() && dailyPlan.validPair(d.pair) && Array.isArray(d.steps) &&
-          d.steps.length <= 16 && Number.isInteger(d.index) && d.index >= 0 && d.index < d.steps.length &&
-          d.steps.every(s=>s && Object.hasOwn(titles,s.type) && d.pair.includes(s.id) &&
-            dailyPlan.validPair(s.options) && s.options.every(id=>d.pair.includes(id)))) return d;
+          d.steps.length <= 30 && Number.isInteger(d.index) && d.index >= 0 && d.index < d.steps.length &&
+          d.steps.every(s=>s && Object.hasOwn(titles,s.type) && dailyPlan.validPair(s.options) && s.options.includes(s.id) &&
+            (s.warm ? s.type==="sound" : d.pair.includes(s.id) && s.options.every(id=>d.pair.includes(id))))) return d;
     } catch {}
     return null;
   }
@@ -125,7 +125,7 @@ const daily = (() => {
         }).join("")}</tbody></table></div>
         <p>${countBn(letters.filter(id=>p.stats[id].level>=2).length)}টি অক্ষর অন্তত দুই আলাদা দিনে দুই দিক থেকেই চিনেছে।</p>`:"<p>প্রথম খেলার পর এখানে অক্ষর ধরে ফল দেখা যাবে।</p>"}
       <details><summary>পরের দিন কীভাবে ঠিক হয়?</summary>
-      <p>কুমনের খেলায় প্রতিদিন প্রতিটি দক্ষতার প্রথম উত্তর দিয়ে পরের অনুশীলন বাছি। সূত্র ছাড়া দুদিক থেকেই চিনলে প্রথমে ১ দিন পর, তারপর ৩, ৭ ও ১৪ দিন পর আবার দেখাই। ভুল হলে বা সাহায্য নিলে পরদিন আবার চেষ্টা। এই ব্যবধান আমাদের খেলার নিয়ম।</p>
+      <p>কুমনের খেলায় প্রতিদিন প্রতিটি দক্ষতার প্রথম উত্তর দিয়ে পরের অনুশীলন বাছি। সূত্র ছাড়া দুদিক থেকেই চিনলে প্রথমে ১ দিন পর, তারপর ২, ৪, ৭ ও ১৪ দিন পর আবার দেখাই। ভুল হলে বা সাহায্য নিলে পরদিন আবার চেষ্টা, আগে অক্ষরের গল্প দিয়ে। প্রতিদিনের শুরুতে আগের দুটো অক্ষর একবার করে ফিরে আসে, যাতে পুরোনো অক্ষর ভুলে না যায়। এই ব্যবধান আমাদের খেলার নিয়ম।</p>
       <p>আগের অন্য খেলাগুলোর ভুলও জোড়া বাছতে কাজে লাগে। একসঙ্গে দুটো অক্ষর নেওয়ায় বাকি অক্ষর পরের খেলায় আসতে পারে।</p></details>
     </section>`;
   }
@@ -168,7 +168,7 @@ const daily = (() => {
 
   function endScreen() {
     const { pair, steps } = session;
-    const revisit = pair.filter(id=>steps.some(s=>s.id===id && s.help));
+    const revisit = [...new Set(steps.filter(s=>s.help || s.scaffold).map(s=>s.id))];
     const forParent = revisit.length ? "আগামীকাল আবার দেখান " + revisit.map(glyph).join("　") :
       "পরের বার কাগজে একটি করে দেখিয়ে নাম জিজ্ঞেস করুন।";
     return `<section class="panel daily-end">
@@ -182,50 +182,30 @@ const daily = (() => {
     </section>`;
   }
 
-  // Colour detached marks in the actual local typeface. Plain glyphs return for the quiz.
-  function drawShape(canvas) {
-    const ctx = canvas.getContext("2d");
-    const id = canvas.parentElement.dataset.choice;
-    const letter = arabicLetters[id].glyph;
-    const {width:w,height:h} = canvas;
-    ctx.font = "225px " + getComputedStyle(document.body).getPropertyValue("--arabic");
-    ctx.textAlign="center";
-    // Keep the two bases aligned even when one letter has dots above and the other below.
-    const metrics=step().options.map(k=>ctx.measureText(arabicLetters[k].glyph));
-    const ascent=Math.max(...metrics.map(m=>m.actualBoundingBoxAscent));
-    const descent=Math.max(...metrics.map(m=>m.actualBoundingBoxDescent));
-    ctx.fillStyle="#193830";
-    ctx.fillText(letter,w/2,(h + ascent - descent)/2,w-50);
-    const pixels=ctx.getImageData(0,0,w,h);
-    const seen=new Uint8Array(w*h);
-    const pieces=[];
-    for (let start=0;start<seen.length;start++) {
-      if (seen[start] || !pixels.data[start*4+3]) continue;
-      const region=[start];
-      seen[start]=1;
-      for (let i=0;i<region.length;i++) {
-        const pos=region[i];
-        for (const n of [pos+1,pos-1,pos+w,pos-w]) {
-          if (pixels.data[n*4+3] && !seen[n]) {
-            region.push(n);
-            seen[n]=1;
-          }
-        }
-      }
-      pieces.push(region);
-    }
-    pieces.sort((a,b)=>b.length-a.length);
-    for (const mark of pieces.slice(1)) {
-      for (const pixel of mark) pixels.data.set([195,57,11],pixel*4);
-    }
-    ctx.putImageData(pixels,0,0);
+  // Coloured dots use the shared painter in memory.js. Plain glyphs return for the quiz.
+  function show() {
+    main.innerHTML = render();
+    main.querySelectorAll("canvas[data-letter]").forEach(paintLetter);
   }
 
   function exercise(s) {
     if (s.type==="compare") return `<div class="daily-options compare">${s.options.map(id=>
       `<button class="daily-tile" data-action="daily-compare" data-choice="${id}" aria-label="${arabicLetters[id].name}">
-        <canvas width="360" height="340" aria-hidden="true"></canvas><span class="mark-icon">🔊</span>
+        <canvas width="360" height="340" aria-hidden="true" data-letter="${id}" data-align="${s.options.join(",")}"></canvas><span class="mark-icon">🔊</span>
+        <span class="tile-story"><span aria-hidden="true">${arabicLetters[id].icon}</span> ${arabicLetters[id].name}</span>
       </button>`).join("")}</div>`;
+    if (s.type==="story") return `<div class="daily-story">${letterScene(s.id)}</div>
+      <p class="story-text"><strong>${arabicLetters[s.id].name}</strong> · ${arabicLetters[s.id].clue}</p>`;
+    if (s.type==="dots") {
+      const letter = arabicLetters[s.id];
+      const phase = s.done ? "done" : s.phase || "count";
+      const choices = phase==="count" ? [0,1,2,3].map(n=>`<button type="button" class="dot-option" data-action="daily-count" data-choice="${n}" disabled
+          aria-label="${dotWords[n]}">${dotPips(n)}<span>${n?countBn(n):"নেই"}</span></button>`).join("")
+        : phase==="place" ? ["up","down"].map(p=>`<button type="button" class="dot-option" data-action="daily-place" data-choice="${p}" disabled>
+          <span class="place-art ${p}" aria-hidden="true"><i></i><b></b></span><span>${placeWords[p]}</span></button>`).join("") : "";
+      return `<div class="detective-visual">${s.scaffold || s.done ? dotCanvas(s.id, s.options.join(","), [360,300]) : `<div class="detective-letter">${glyph(s.id)}</div>`}</div>
+        ${phase==="done" ? `<p class="story-rule">${dotPips(letter.dots)} ${dotRule(s.id)}</p>` : `<div class="dot-options ${phase}">${choices}</div>`}`;
+    }
     if (s.type==="trace") {
       return `<div class="inkpad"><div>${glyph(s.id)}</div><canvas width="800" height="480" aria-label="অক্ষরের ওপর আঁকো"></canvas>
         ${button("↺ মুছি","clear","secondary")}</div>`;
@@ -239,7 +219,8 @@ const daily = (() => {
       <div class="daily-sample">${s.type==="clue"?'<span aria-hidden="true">🔎</span>':s.type==="find"?'<span aria-hidden="true">🎧</span>':glyph(s.id)}</div>
       <div class="daily-options">${s.options.map((id,i)=>`<button class="daily-tile" data-action="daily-pick" data-choice="${id}" disabled>
         ${s.type==="sound"?friend(i):glyph(id)}
-        <span class="mark-icon" aria-hidden="true"></span></button>`).join("")}
+        <span class="mark-icon" aria-hidden="true"></span>
+        ${s.help ? `<span class="tile-story"><span aria-hidden="true">${arabicLetters[id].icon}</span> ${arabicLetters[id].name}</span>` : ""}</button>`).join("")}
       </div></div>`;
   }
 
@@ -250,7 +231,7 @@ const daily = (() => {
       <div class="daily-top">${button("Ⅱ বিরতি","pause","secondary")}${mascot(profile)}
         <strong>${countBn(session.index+1)} / ${countBn(session.steps.length)}</strong></div>
       <progress class="kid-progress" value="${session.index+Number(!!s.done)}" max="${session.steps.length}" aria-label="আজকের খেলা"></progress>
-      <h1>${titles[s.type]}</h1>
+      <h1>${s.warm ? "আগের অক্ষর মনে আছে?" : titles[s.type]}</h1>
       ${exercise(s)}
       <div class="voice-status" role="status"></div>
       <div class="daily-controls">
@@ -285,6 +266,7 @@ const daily = (() => {
   function allow(s) {
     s.ready = true;
     for (const tile of main.querySelectorAll(".daily-tile")) tile.disabled = !!s.help && tile.dataset.choice!==s.id;
+    for (const option of main.querySelectorAll(".dot-option")) option.disabled = false;
     const hint = main.querySelector("[data-action=daily-hint]");
     if (hint) hint.disabled = !!s.help;
   }
@@ -293,7 +275,7 @@ const daily = (() => {
     const s = step();
     if (!s) return narrate(["daily-done"]);
     s.ready = false;
-    if (s.type!=="trace") main.innerHTML = render();
+    if (s.type!=="trace") show();
     if (s.done) {
       markTiles(s.id,"win");
       return speak("ar"+s.id,"next-arrow");
@@ -301,8 +283,12 @@ const daily = (() => {
     if (s.help) return guide(s);
     if (s.retry && !await speak("daily-later")) return;
     switch (s.type) {
+      case "story":
+        return speak(...(session.steps.find(item=>item.type==="story")===s?["story-intro"]:[]),"ar"+s.id,"name-"+s.id,s.id,"next-arrow");
+      case "dots":
+        if (!await speak(s.phase==="place"?"dots-place":"dots-count")) return;
+        return allow(s);
       case "compare":
-        for (const canvas of main.querySelectorAll(".compare canvas")) drawShape(canvas);
         if (!await speak("daily-compare")) return;
         for (const id of s.options) {
           markTiles(id,"talk");
@@ -325,6 +311,7 @@ const daily = (() => {
         break;
       case "sound": {
         const first = session.steps.find(item=>item.type==="sound")===s;
+        if (s.warm && session.steps.find(item=>item.warm)===s && !await speak("warm-intro")) return;
         if (!await speak("daily-point")) return;
         for (let i=0; i<2; i++) {
           markTiles(s.options[i],"talk");
@@ -361,12 +348,12 @@ const daily = (() => {
       else record("support",{source:"daily",letter:s.id,task:s.type});
       // Only one short extra check per letter. Corrections and retries never raise scores.
       if (!session.steps.some(other=>other.retry && other.id===s.id)) {
-        const later = {type:s.type,id:s.id,options:shuffle(session.pair),retry:true};
+        const later = {type:s.type,id:s.id,options:shuffle(s.options),retry:true,warm:s.warm};
         session.steps.splice(Math.min(session.index+3,session.steps.length),0,later);
       }
     }
     save();
-    main.innerHTML = render();
+    show();
     guide(s);
   }
 
@@ -374,11 +361,11 @@ const daily = (() => {
     s.done = true;
     s.ready = false;
     save();
-    main.innerHTML = render();
+    show();
     markTiles(s.id,"win");
     main.querySelector(".voice-status").textContent = "⭐";
-    const praise = s.help?"effort":["good","nice","bravo"][session.index%3];
-    speak(...(isQuestion(s)?[praise]:[]),"ar"+s.id,"next-arrow");
+    const praise = s.help || s.scaffold?"effort":["good","nice","bravo"][session.index%3];
+    speak(...(isQuestion(s) || s.type==="dots"?[praise]:[]),"ar"+s.id,...(s.type==="dots"?dotRuleClips(s.id):[]),"next-arrow");
   }
 
   function act(action,choice) {
@@ -414,7 +401,7 @@ const daily = (() => {
       session.index++;
       if (!step()) record("daily",{pair:session.pair});
       save();
-      main.innerHTML = render();
+      show();
       window.scrollTo(0,0);
       return promptStep();
     }
@@ -424,6 +411,27 @@ const daily = (() => {
     }
     if (s.done) return;
     if (action==="answer" && s.type==="say") return solve(s);
+    if ((action==="count" || action==="place") && s.type==="dots" && s.ready) {
+      const letter = arabicLetters[s.id];
+      const right = action==="count" ? Number(choice)===letter.dots : choice===letter.place;
+      s.ready = false;
+      if (!right) {
+        // Colour the dots and let the child count again instead of giving the number away.
+        s.scaffold = true;
+        save();
+        show();
+        speak("dots-try").then(ok=>ok && promptStep());
+        return;
+      }
+      if (action==="count" && letter.dots) {
+        s.phase = "place";
+        save();
+        show();
+        speak("good","dots-"+choice).then(ok=>ok && promptStep());
+        return;
+      }
+      return solve(s);
+    }
     if (action==="mark" && s.type==="speak") {
       if (Object.hasOwn(namingResults,choice)) record("name",{source:"daily",letter:s.id,result:choice});
       return solve(s);

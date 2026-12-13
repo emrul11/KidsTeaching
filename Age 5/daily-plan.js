@@ -8,7 +8,8 @@ const dailyPlan = (() => {
   const validPair = pair => Array.isArray(pair) && pair.length === 2 && pair[0] !== pair[1] &&
     pair.every(id => typeof id === "string" && order.includes(id));
   const dateNumber = day => Date.parse(day + "T00:00:00Z") / 86400000;
-  const intervals = [1,1,3,7,14];
+  // Short early gaps: a five-year-old forgets dot patterns within days, so review sooner at first.
+  const intervals = [1,1,2,4,7,14];
 
   function status(entries, today) {
     const byDay = new Map();
@@ -86,23 +87,44 @@ const dailyPlan = (() => {
     };
   }
 
+  // Older letters that are due, or were missed most recently, come back as a short warm-up.
+  function warmups(pair, stats) {
+    const older = order.filter(id=>!pair.includes(id) && stats[id].seen)
+      .sort((a,b)=>Number(stats[b].assisted)-Number(stats[a].assisted) || stats[a].due-stats[b].due || stats[a].level-stats[b].level);
+    return older.slice(0,2).map(id=>{
+      const family = dotGroups.find(group=>group.includes(id)) || [];
+      const rival = [stats[id].confused, ...shuffle(family)].find(other=>other && other!==id && order.includes(other))
+        || shuffle(order.filter(other=>other!==id))[0];
+      return {type:"sound",id,options:shuffle([id,rival]),warm:true};
+    });
+  }
+
   function steps(pair, stats, adult) {
     const list = [];
     const add = (type,id) => list.push({type,id,options:shuffle(pair)});
+    list.push(...warmups(pair, stats));
     const ready = pair.filter(id=>stats[id].level>0);
     const learning = pair.filter(id=>!ready.includes(id));
     // Let the adult hear spontaneous recall before demonstrating the answer.
     if (adult) for (const id of shuffle(pair)) if (stats[id].seen) add("speak",id);
     for (const id of shuffle(ready)) add("sound",id);
     const related = dotGroups.some(group=>pair.every(id=>group.includes(id)));
+    // New or forgotten letters start with their picture story before any question.
     for (const id of learning) {
+      add("story",id);
       add("trace",id);
-      add("match",id);
+      if (!stats[id].seen) add("match",id);
     }
     if (related) {
+      const [first, second] = shuffle(pair);
       add("compare",pair[0]);
-      add("clue",shuffle(pair)[0]);
-    } else if (!learning.length) add("trace",pair[0]);
+      add("dots",first);
+      add("clue",second);
+    } else {
+      if (!learning.length) add("trace",pair[0]);
+      const dotted = shuffle(pair).find(id=>arabicLetters[id].dots>0);
+      if (dotted) add("dots",dotted);
+    }
     // Use random order, including occasional consecutive repeats, to avoid turn taking as a cue.
     const asks = [...pair.map(id=>["find",id]),...learning.map(id=>["sound",id])];
     for (const [type,id] of shuffle(asks)) add(type,id);

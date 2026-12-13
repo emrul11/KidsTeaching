@@ -6,7 +6,8 @@ try {
   if (localStorage.getItem("age5.speaker") === "Pradeep") banglaSpeaker = "Pradeep";
 } catch {}
 let pattern = null;
-const dotGroups = [["baa","taa","thaa"],["jim","haa","kha"],["dal","dhal"],["ra","zay"],["sin","shin"],["sad","dad"],["tah","zah"],["ayn","ghayn"],["fa","qaf"],["nun","ya"],["alif","lam"],["waw","mim"],["ha","kaf"]];
+// Look-alike families. Nun and ya share the boat family because children mix them with ba and ta.
+const dotGroups = [["baa","taa","thaa","nun","ya"],["jim","haa","kha"],["dal","dhal"],["ra","zay"],["sin","shin"],["sad","dad"],["tah","zah"],["ayn","ghayn"],["fa","qaf"],["alif","lam"],["waw","mim"],["ha","kaf"]];
 
 function suggestedPair() {
   const ids = ["alif","baa", ...Object.keys(arabicLetters).slice(2)];
@@ -60,10 +61,8 @@ function startPatterns(pair) {
 }
 
 function patternArt(id) {
-  // The boat is a temporary visual cue. All independent trials use the ordinary font.
-  if (!["baa","taa","thaa"].includes(id)) return glyph(id);
-  const points = {baa:[[90,104]],taa:[[79,36],[101,36]],thaa:[[79,36],[101,36],[90,17]]};
-  return `<svg viewBox="0 0 180 125" role="img" aria-label="${arabicLetters[id].glyph}"><path d="M24 50 Q9 94 93 83 Q168 76 151 43" fill="none" stroke="currentColor" stroke-width="10" stroke-linecap="round"/>${points[id].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="8" fill="#bc4117"/>`).join("")}</svg>`;
+  // The story picture is a temporary visual cue. All independent trials use the ordinary font.
+  return `<div class="pattern-story">${letterScene(id)}</div>`;
 }
 
 function renderPatterns() {

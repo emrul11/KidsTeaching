@@ -253,8 +253,9 @@ function pageHeading(label, title, description) {
 }
 
 function go(page, { focus = true } = {}) {
-  if (profile !== "age5" && ["kumon", "daily"].includes(page)) page = "learn";
+  if (profile !== "age5" && ["kumon", "daily", "stories", "detective"].includes(page)) page = "learn";
   if (page !== "daily") daily.leave();
+  memory.leave(page, view);
   if (page !== "patterns") pattern = null;
   if (page === "choose") {
     tutorial = practice = recall = challenge = null;
@@ -268,7 +269,7 @@ function go(page, { focus = true } = {}) {
       notice = null;
       logNotice = "";
     }
-    if (!["practice", "recall", "challenge", "patterns", "daily"].includes(page) && location.hash !== href(page)) history.pushState(null, "", href(page));
+    if (!["practice", "recall", "challenge", "patterns", "daily", "detective"].includes(page) && location.hash !== href(page)) history.pushState(null, "", href(page));
   }
   view = page;
   render();
@@ -282,7 +283,7 @@ function route() {
   const parts = location.hash.slice(1).split("/");
   const valid = parts.length === 2 && owns(learners, parts[0]);
   if (valid) profile = parts.shift();
-  const page = valid && ["learn", "plan", "progress", "shuffle", "kumon"].includes(parts[0]) ? parts[0] : "choose";
+  const page = valid && ["learn", "plan", "progress", "shuffle", "kumon", "stories"].includes(parts[0]) ? parts[0] : "choose";
   if (location.hash !== href(page)) history.replaceState(null, "", href(page));
   go(page, { focus: false });
 }
@@ -293,9 +294,10 @@ function render() {
   document.body.dataset.world = choosing ? "" : profile;
   document.title = choosing ? "ছোটদের পাঠশালা" : worlds[profile].title + " · " + learners[profile].label;
   document.querySelectorAll(".navigation [data-view]").forEach(link => {
-    if (link.dataset.view === "kumon") link.hidden = profile !== "age5";
+    if (["kumon", "stories"].includes(link.dataset.view)) link.hidden = profile !== "age5";
     link.href = href(link.dataset.view);
-    if (link.dataset.view === (view === "lesson" ? "learn" : view)) link.setAttribute("aria-current", "page");
+    const current = view === "lesson" ? "learn" : view === "detective" ? "stories" : view === "daily" ? "kumon" : view;
+    if (link.dataset.view === current) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
   document.querySelector(".brand").href = href("learn");
@@ -305,8 +307,11 @@ function render() {
   screens.patterns = renderPatterns;
   screens.kumon = daily.home;
   screens.daily = daily.render;
-  document.body.classList.toggle("voice-active", ["voice", "recall", "challenge", "patterns", "daily"].includes(view));
+  screens.stories = memory.gallery;
+  screens.detective = memory.detective;
+  document.body.classList.toggle("voice-active", ["voice", "recall", "challenge", "patterns", "daily", "detective"].includes(view));
   main.innerHTML = screens[view]();
+  main.querySelectorAll("canvas[data-letter]").forEach(paintLetter);
 }
 
 function heroArt(arabic) {
@@ -322,13 +327,22 @@ function renderHome() {
   if (profile !== "age5") {
     return renderWorldHome();
   }
+  const mixups = memory.confusions(3);
   return `<section class="hero" lang="bn"><div class="hero-copy">
-    <p class="eyebrow">৫ বছর · আরবি</p><h1>অক্ষর চেনার খেলা</h1><p>শোনো, দেখো, তারপর ছুঁয়ে দাও।</p>
-    ${navButton("▶　দুটো করে শিখি", "pattern-start", "", "primary voice-play")}
-    <a class="button voice-play daily-link" data-view="kumon" href="${href("kumon")}">☀ কুমন · আজকের খেলা</a>
+    <p class="eyebrow">৫ বছর · আরবি</p><h1>অক্ষর চেনার খেলা</h1><p>গল্প শোনো, ফোঁটা গোনো, তারপর নাম বলো।</p>
+    <a class="button primary voice-play" data-view="kumon" href="${href("kumon")}">☀ আজকের খেলা</a>
+    <div class="hero-row">
+      <a class="button voice-play daily-link" data-view="stories" href="${href("stories")}">📖 অক্ষরের গল্প</a>
+      ${navButton("🔍 ফোঁটা গোয়েন্দা", "memory-detective", "", "voice-play daily-link")}
+    </div>
     </div>${worldArt(profile)}</section>
+    ${mixups.length ? `<section class="panel mixup-strip"><h2>যেগুলো গুলিয়ে যায়</h2>
+      <p class="muted">এই জোড়াগুলো বেশি ভুল হয়েছে। গোয়েন্দা খেলায় ফোঁটা গুনে আলাদা করা শিখবে।</p>
+      <div class="daily-links">${mixups.map(({ pair, count }) => navButton(`${pair.map(id => glyph(id) + " " + arabicLetters[id].icon).join(" ⇄ ")} · ${countBn(count)} বার`,
+        "memory-focus", `data-choice="${pair.join(",")}"`, "secondary")).join("")}</div></section>` : ""}
     ${patternSettings()}
     <div class="practice-launch">
+      ${navButton("▶ দুটো করে শিখি", "pattern-start", "", "primary")}
       ${navButton("▶ আগের মতো পুরো পাঠ", "voice-start")}
       <a class="button" href="${href("shuffle")}" data-view="shuffle">🔀 এলোমেলো অক্ষর দেখে বলো</a>
       ${navButton("🔊 শুনে খোঁজো · ২৮ অক্ষর", "practice-start", 'data-mode="letters"', "secondary")}
@@ -370,7 +384,13 @@ function renderPlan() {
         <p style="margin-top: 12px"><a href="${encodeURIComponent(learner.folder)}/Teaching%20Plan.html">ছয় সপ্তাহের পরিকল্পনা খুলুন</a></p>
         ${profile === "age5" ? '<p><a href="Age%205/Arabic%20Lesson%201.html">আরবির কথ্য পাঠের নির্দেশিকা</a> · <a href="Age%205/Letter%20Cards.html">ছাপার অক্ষর কার্ড</a></p>' : ""}
       </section>
-    </div>${activityCards("বিষয় ধরে প্রথম কাজ")}`;
+    </div>${profile === "age5" ? `<section class="section panel"><h2>অক্ষর মনে রাখার কৌশল</h2>
+      <p>পাঁচ বছরের শিশু বা, তা, ছা, নূন সহজেই গুলিয়ে ফেলে, কারণ আকার একই, শুধু ফোঁটা আলাদা। তাই প্রতিটি অক্ষরের একটা গল্প আছে, যা নামের সঙ্গে মেলে:</p>
+      <ul class="check-list">${["baa", "taa", "thaa", "nun", "ya"].map(id => `<li>${glyph(id)} ${arabicLetters[id].icon} <strong>${arabicLetters[id].name}</strong> · ${arabicLetters[id].clue}</li>`).join("")}</ul>
+      <ol class="plan-steps"><li>নতুন অক্ষর আগে গল্পের ছবিতে, তারপর রঙিন ফোঁটায়, শেষে সাধারণ অক্ষরে দেখান।</li>
+        <li>শিশু ভুলে গেলে নাম বলে দেবেন না। জিজ্ঞেস করুন, “কয়টা ফোঁটা? ওপরে না নিচে?” তারপর গল্পটা মনে করিয়ে দিন।</li>
+        <li>প্রতিদিনের খেলার শুরুতে পুরোনো দুটো অক্ষর ফিরে আসে। গুলিয়ে যাওয়া জোড়া অগ্রগতির পাতায় দেখা যায়।</li></ol>
+      <p><a href="${href("stories")}" data-view="stories">সব অক্ষরের গল্প দেখুন</a></p></section>` : ""}${activityCards("বিষয় ধরে প্রথম কাজ")}`;
 }
 
 function stopSound() {
@@ -444,8 +464,8 @@ function renderFind(current) {
   const letter = arabicLetters[current];
   const choices = lesson.choices[lesson.step];
   let message = "";
-  if (usedPosition) message = `You found ${letter.name} ${glyph(current)}. ${letter.clue}`;
-  else if (wrongChoices.length) message = `Let’s look at the dots. ${letter.name} has ${letter.clue.charAt(0).toLowerCase()}${letter.clue.slice(1)} Try again.`;
+  if (usedPosition) message = `⭐ ঠিক ধরেছ! এটা ${letter.name} ${glyph(current)}। ${letter.clue}`;
+  else if (wrongChoices.length) message = `ফোঁটাগুলো দেখো। ${letter.name}: ${letter.clue} আবার চেষ্টা করো।`;
 
   return `<p class="muted">নাম শুনে অক্ষর বেছে নাও।</p>
     <div class="actions sound-row">${hearButton()}</div>
@@ -458,7 +478,7 @@ function renderFind(current) {
     <div class="feedback" aria-live="polite"><p>${message}</p>
       ${usedPosition ? navButton("এগিয়ে চলো →", "advance") : ""}
     </div>
-    <details class="teacher-prompt"><summary>বড়দের নির্দেশ</summary><p>Say “Find ${letter.name}” and close this prompt or cover the text.</p></details>`;
+    <details class="teacher-prompt"><summary>বড়দের নির্দেশ</summary><p>বলুন “${letter.name} খুঁজে দাও”। তারপর এই লেখাটি বন্ধ করুন বা ঢেকে দিন।</p></details>`;
 }
 
 function renderName(current) {
@@ -575,6 +595,18 @@ function renderArabicProgress(entries) {
   </section>`;
 }
 
+function renderMixups() {
+  const mixups = memory.confusions(8);
+  if (!mixups.length) return "";
+  return `<section class="panel daily-report"><div class="section-head"><h2>যে অক্ষরগুলো গুলিয়ে যায়</h2>
+    ${navButton("🔍 সব একসঙ্গে গোয়েন্দা খেলা", "memory-focus", `data-choice="${[...new Set(mixups.flatMap(m => m.pair))].join(",")}"`, "secondary")}</div>
+    <p>সব খেলার ভুল উত্তর থেকে গোনা। একই জোড়া বারবার এলে প্রতিদিন গল্প দুটো পাশাপাশি বলুন, তারপর ফোঁটা গুনতে দিন।</p>
+    <ul class="mixup-list">${mixups.map(({ pair, count }) => `<li>
+      ${pair.map(id => `<span>${glyph(id)} ${arabicLetters[id].icon} ${arabicLetters[id].name} <small>${dotRule(id)}</small></span>`).join("<b>⇄</b>")}
+      <strong>${countBn(count)} বার</strong>${navButton("গোয়েন্দা", "memory-focus", `data-choice="${pair.join(",")}"`, "secondary")}</li>`).join("")}</ul>
+  </section>`;
+}
+
 function renderProgress() {
   const entries = progress.filter(entry => entry.profile === profile);
   const activities = entries.filter(entry => entry.kind === "activity");
@@ -585,7 +617,7 @@ function renderProgress() {
     return ratio(attempts.filter(entry => entry.word === entry.choice).length, attempts.length);
   };
   return `${pageHeading(`${learners[profile].label} · বড়দের জন্য`, "শেখার অগ্রগতি", "শিশু কী নিজে করতে পেরেছে দেখুন ও লিখে রাখুন।")}
-  ${profile === "age5" ? daily.report() + renderArabicProgress(entries) + `<section class="section panel"><h2>শব্দের খেলা</h2>
+  ${profile === "age5" ? daily.report() + renderMixups() + renderArabicProgress(entries) + `<section class="section panel"><h2>শব্দের খেলা</h2>
     <p>ছবি দেখে শব্দ · ${wordResult("words")}　|　শব্দ শুনে ছবি · ${wordResult("pictures")}</p>
     <small>প্রথম চেষ্টায় সঠিক / মোট উত্তর</small></section>` : `
     <div class="panels"><div class="panel metric"><span class="muted">কাজের সংখ্যা</span><strong>${activities.length}</strong></div>
@@ -671,6 +703,7 @@ document.addEventListener("click", event => {
   if (!button) return;
   const { action, mode, set, choice, result } = button.dataset;
   if (action.startsWith("daily-")) return daily.act(action.slice(6), choice);
+  if (action.startsWith("memory-")) return memory.act(action, choice);
   if (action.startsWith("pattern-")) return patternAction(action, choice);
   if (action.startsWith("challenge-")) return challengeAction(action, choice);
   if (action.startsWith("recall-")) return recallAction(action, choice);
