@@ -1,0 +1,19 @@
+# Keep student progress and local preferences on the family's computer.
+little-learning-*.json
+*.local.json
+.env
+.env.*
+
+# Development screenshots and superseded samples
+/chooser-test.png
+/Age 5/baa.wav
+/Age 5/taa.wav
+/Age 5/thaa.wav
+
+# Temporary files
+*.part
+*.log
+*.tmp
+Thumbs.db
+Desktop.ini
+.DS_Store

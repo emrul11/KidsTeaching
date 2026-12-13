@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ছোটদের পাঠশালা</title>
+  <link rel="stylesheet" href="learning.css">
+  <link rel="stylesheet" href="worlds.css">
+  <link rel="stylesheet" href="Age 5/daily.css">
+  <script src="Age 5/arabic-lesson.js" defer></script>
+  <script src="Age 5/voice-tutorial.js" defer></script>
+  <script src="Age 5/practice.js" defer></script>
+  <script src="recall.js" defer></script>
+  <script src="worlds.js" defer></script>
+  <script src="Age 5/patterns.js" defer></script>
+  <script src="Age 5/daily-plan.js" defer></script>
+  <script src="Age 5/daily.js" defer></script>
+  <script src="learning.js" defer></script>
+</head>
+<body class="choosing">
+  <a class="skip-link" href="#main">পাঠে যাও</a>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="#learn" data-view="learn">
+      </a>
+      <nav class="navigation" aria-label="প্রধান মেনু">
+        <a href="#learn" data-view="learn">শিখি</a>
+        <a href="#age5/kumon" data-view="kumon" hidden>কুমন</a>
+        <a href="#shuffle" data-view="shuffle">এলোমেলো অক্ষর</a>
+        <a href="#progress" data-view="progress">অগ্রগতি</a>
+        <a href="#plan" data-view="plan">শেখানোর পরিকল্পনা</a>
+      </nav>
+    </div>
+  </header>
+  <div class="shell profile-bar">
+    <a class="button secondary" href="#choose" data-view="choose">↩ শিশু বদলাও</a>
+    <span class="save-status" id="save-status" role="status"></span>
+  </div>
+  <main id="main" class="shell" tabindex="-1">
+    <noscript>পাঠ চালাতে ও অগ্রগতি রাখতে ব্রাউজারে জাভাস্ক্রিপ্ট চালু করুন।</noscript>
+  </main>
+  <footer class="shell footer">
+    <span>ছোটদের পাঠশালা</span>
+    <a id="footer-plan" href="#plan" data-view="plan">শেখানোর পরিকল্পনা</a>
+  </footer>
+  <input type="file" id="import-file" accept=".json,application/json" hidden>
+</body>
+</html>
