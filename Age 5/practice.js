@@ -178,6 +178,8 @@ try {
 }
 
 function practiceAudio(clip) {
+  if (clip.startsWith("e-")) return "Age 6.5/English/" + clip + ".mp3";
+  if (clip.startsWith("eb-")) return "Age 6.5/Bangla/" + clip + ".mp3";
   if (profile === "age5" && banglaClips.has(clip)) return "Age 5/Bangla/" + banglaSpeaker + "/" + clip + ".mp3";
   const recorded = clip.startsWith("ar") && owns(arabicLetters, clip.slice(2)) ||
     clip.startsWith("word-") && owns(pictureWords, clip.slice(5));

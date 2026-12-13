@@ -98,8 +98,8 @@ const learners = {
       ],
       [
         "ইংরেজি",
-        "ধ্বনি বদলাই",
-        "mat সাজিয়ে পড়ুন। প্রথম অক্ষর বদলে sat বানিয়ে আবার পড়ুন।"
+        "Simon says",
+        "ইংরেজিতে বলুন “Touch your nose!” বা “Clap your hands!” শিশু শুনে কাজটা করবে। পরে শিশু ইংরেজিতে আপনাকে নির্দেশ দেবে।"
       ],
       [
         "আরবি",
@@ -164,6 +164,8 @@ function validEvent(entry) {
   }
   if (entry.kind === "name") return owns(arabicLetters, entry.letter) && owns(namingResults, entry.result);
   if (entry.kind === "find") return owns(arabicLetters, entry.letter) && owns(arabicLetters, entry.choice);
+  if (entry.kind === "english") return entry.profile === "age65" && owns(englishWords, entry.word) &&
+    englishTasks.includes(entry.task) && typeof entry.ok === "boolean";
   if (entry.profile !== "age5") return false;
   if (entry.kind === "sound" || entry.kind === "match") return owns(arabicLetters, entry.letter) && owns(arabicLetters, entry.choice);
   if (entry.kind === "support") return owns(arabicLetters, entry.letter) && ["find", "sound", "match"].includes(entry.task);
@@ -254,8 +256,10 @@ function pageHeading(label, title, description) {
 
 function go(page, { focus = true } = {}) {
   if (profile !== "age5" && ["kumon", "daily", "stories", "detective"].includes(page)) page = "learn";
+  if (profile !== "age65" && ["english", "words"].includes(page)) page = "learn";
   if (page !== "daily") daily.leave();
   memory.leave(page, view);
+  english.leave(page);
   if (page !== "patterns") pattern = null;
   if (page === "choose") {
     tutorial = practice = recall = challenge = null;
@@ -269,7 +273,7 @@ function go(page, { focus = true } = {}) {
       notice = null;
       logNotice = "";
     }
-    if (!["practice", "recall", "challenge", "patterns", "daily", "detective"].includes(page) && location.hash !== href(page)) history.pushState(null, "", href(page));
+    if (!["practice", "recall", "challenge", "patterns", "daily", "detective", "english"].includes(page) && location.hash !== href(page)) history.pushState(null, "", href(page));
   }
   view = page;
   render();
@@ -283,7 +287,7 @@ function route() {
   const parts = location.hash.slice(1).split("/");
   const valid = parts.length === 2 && owns(learners, parts[0]);
   if (valid) profile = parts.shift();
-  const page = valid && ["learn", "plan", "progress", "shuffle", "kumon", "stories"].includes(parts[0]) ? parts[0] : "choose";
+  const page = valid && ["learn", "plan", "progress", "shuffle", "kumon", "stories", "words"].includes(parts[0]) ? parts[0] : "choose";
   if (location.hash !== href(page)) history.replaceState(null, "", href(page));
   go(page, { focus: false });
 }
@@ -295,8 +299,9 @@ function render() {
   document.title = choosing ? "ছোটদের পাঠশালা" : worlds[profile].title + " · " + learners[profile].label;
   document.querySelectorAll(".navigation [data-view]").forEach(link => {
     if (["kumon", "stories"].includes(link.dataset.view)) link.hidden = profile !== "age5";
+    if (link.dataset.view === "words") link.hidden = profile !== "age65";
     link.href = href(link.dataset.view);
-    const current = view === "lesson" ? "learn" : view === "detective" ? "stories" : view === "daily" ? "kumon" : view;
+    const current = ["lesson", "english"].includes(view) ? "learn" : view === "detective" ? "stories" : view === "daily" ? "kumon" : view;
     if (link.dataset.view === current) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
@@ -309,7 +314,9 @@ function render() {
   screens.daily = daily.render;
   screens.stories = memory.gallery;
   screens.detective = memory.detective;
-  document.body.classList.toggle("voice-active", ["voice", "recall", "challenge", "patterns", "daily", "detective"].includes(view));
+  screens.english = english.render;
+  screens.words = english.book;
+  document.body.classList.toggle("voice-active", ["voice", "recall", "challenge", "patterns", "daily", "detective", "english"].includes(view));
   main.innerHTML = screens[view]();
   main.querySelectorAll("canvas[data-letter]").forEach(paintLetter);
 }
@@ -324,6 +331,7 @@ function heroArt(arabic) {
 
 function renderHome() {
   const learner = learners[profile];
+  if (profile === "age65") return english.home();
   if (profile !== "age5") {
     return renderWorldHome();
   }
@@ -390,7 +398,7 @@ function renderPlan() {
       <ol class="plan-steps"><li>নতুন অক্ষর আগে গল্পের ছবিতে, তারপর রঙিন ফোঁটায়, শেষে সাধারণ অক্ষরে দেখান।</li>
         <li>শিশু ভুলে গেলে নাম বলে দেবেন না। জিজ্ঞেস করুন, “কয়টা ফোঁটা? ওপরে না নিচে?” তারপর গল্পটা মনে করিয়ে দিন।</li>
         <li>প্রতিদিনের খেলার শুরুতে পুরোনো দুটো অক্ষর ফিরে আসে। গুলিয়ে যাওয়া জোড়া অগ্রগতির পাতায় দেখা যায়।</li></ol>
-      <p><a href="${href("stories")}" data-view="stories">সব অক্ষরের গল্প দেখুন</a></p></section>` : ""}${activityCards("বিষয় ধরে প্রথম কাজ")}`;
+      <p><a href="${href("stories")}" data-view="stories">সব অক্ষরের গল্প দেখুন</a></p></section>` : ""}${profile === "age65" ? english.guide() : ""}${activityCards("বিষয় ধরে প্রথম কাজ")}`;
 }
 
 function stopSound() {
@@ -622,6 +630,7 @@ function renderProgress() {
     <small>প্রথম চেষ্টায় সঠিক / মোট উত্তর</small></section>` : `
     <div class="panels"><div class="panel metric"><span class="muted">কাজের সংখ্যা</span><strong>${activities.length}</strong></div>
     <div class="panel metric"><span class="muted">নিজে করেছে</span><strong>${activities.filter(entry => entry.result === "Independent").length}</strong></div></div>`}
+  ${profile === "age65" ? english.report() : ""}
   ${profile !== "age5" && entries.some(e => ["name","find"].includes(e.kind)) ? renderArabicProgress(entries) : ""}
   <div class="section panels">
     <section class="panel" aria-labelledby="log-title"><h2 id="log-title">কাজ লিখে রাখুন</h2><p>পাঠে বা খেলার সময় শিশু কী করেছে লিখুন।</p>
@@ -704,6 +713,7 @@ document.addEventListener("click", event => {
   const { action, mode, set, choice, result } = button.dataset;
   if (action.startsWith("daily-")) return daily.act(action.slice(6), choice);
   if (action.startsWith("memory-")) return memory.act(action, choice);
+  if (action.startsWith("eng-")) return english.act(action.slice(4), choice);
   if (action.startsWith("pattern-")) return patternAction(action, choice);
   if (action.startsWith("challenge-")) return challengeAction(action, choice);
   if (action.startsWith("recall-")) return recallAction(action, choice);
