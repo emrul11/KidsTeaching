@@ -29,6 +29,20 @@ Five-year-olds often mix up ب ت ث ن ي because the letters share one shape a
 
 Letter names follow Bangladeshi Noorani Qaida spelling (জীম, ছোয়াদ, ত্বোয়া, যোয়া, গাইন, ক্বাফ, নূন).
 
+## Age 6½: English time
+
+The owl's world is now an English course for a child who knows the alphabet but is weak in vocabulary, spelling and sentences, and who translates from Bangla in his head.
+
+- **Think in English.** Every word is taught with a picture and English audio, never a Bangla translation, so the picture links straight to the English word. Bangla is used only for short "how to play" instructions, and parents can switch it off on the home page.
+- **Today's English (10–15 minutes).** Older words come back first. Then four new words from one topic, then: listen and touch the picture, a yes/no question ("Is it a cat?"), spelling with letter tiles, building the sentence ("The cat is on the bed."), and saying it aloud. The child can record his own voice and compare it with the model. A word missed at the first try comes back at the end of the session, and again the next day.
+- **Spaced review.** Words return after 1, 1, 2, 4, 7 and 14 days. A word counts as learned when it is right on three separate days.
+- **13 topics, 104 words.** Greetings and polite phrases, animals, family, body (action commands such as "Touch your nose"), food, colours, numbers, my things, actions ("I can jump"), feelings, around me, going places (rickshaw, bus, boat), clothes. The examples are everyday Bangladeshi life, with British spelling as in Bangladeshi schools.
+- **Stories.** When all the words in a topic have been met, a five-line story opens. It is read aloud line by line with highlighting, then a question checks understanding.
+- **Word families.** cat/hat/bat, pen/hen/ten and six more families teach spelling by changing the first letter.
+- **For parents.** The plan page explains how to speak English at home without translating. The progress page shows words learned, the words missed most (with their Bangla meaning) and results by task.
+
+The English audio uses the British neural voice Sonia (`en-GB`), and the Bangla instructions use Nabanita (`bn-BD`). To remake them after editing `Age 6.5/english-course.js`, run `python tools/make-english-audio.py --force`.
+
 ## Progress and privacy
 
 Scores, notes, preferences and any added voice clips are saved in the local browser. They do not sync through GitHub. The three profiles are separate learning histories on the same device.
