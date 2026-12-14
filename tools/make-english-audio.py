@@ -11,7 +11,10 @@ English clips (British voice, Age 6.5/English):
   e-q-<id>    its yes/no question         e-sp-<id>  the word spelled out, then said
   e-s-<unit>-<n>  a story line            e-sq-<unit>  the story question
   e-a-*, e-p-*    answers and instructions
-Bangla instructions (Bangladesh Bangla voice, Age 6.5/Bangla): eb-<name>
+Bangla help (Bangladesh Bangla voice, Age 6.5/Bangla):
+  eb-w-<id>   the Bangla meaning          eb-l-<id>  the sentence in Bangla
+  eb-s-<unit>-<n>, eb-sq-<unit>  story lines and question in Bangla
+  eb-<name>   how-to-play instructions
 """
 
 import asyncio
@@ -41,21 +44,30 @@ def spelled(word):
     return ". ".join(letter.upper() for letter in word) + ". " + word.capitalize() + "."
 
 
+def spoken(meaning):
+    # "দাদি / নানি" and "পা (পুরো পা)" are written for parents; say "দাদি বা নানি" and "পা".
+    return re.sub(r"\s*\(.*?\)", "", meaning).replace(" / ", " বা ").strip()
+
+
 def clip_texts(data):
     english, bangla = {}, {}
     words = [word for unit in data["units"] for word in unit["words"]] + data["extras"]
     for word in words:
         english["e-w-" + word["id"]] = word["en"]
         english["e-l-" + word["id"]] = word["line"]
+        bangla["eb-w-" + word["id"]] = spoken(word["bn"])
+        bangla["eb-l-" + word["id"]] = word["bl"]
         if word.get("ask"):
             english["e-q-" + word["id"]] = word["ask"]
         if SPELLABLE.match(word["en"]):
             english["e-sp-" + word["id"]] = spelled(word["en"])
     for unit in data["units"]:
         story = unit["story"]
-        for index, (line, _) in enumerate(story["lines"]):
+        for index, (line, _, line_bn) in enumerate(story["lines"]):
             english[f"e-s-{unit['id']}-{index}"] = line
+            bangla[f"eb-s-{unit['id']}-{index}"] = line_bn
         english["e-sq-" + unit["id"]] = story["q"]
+        bangla["eb-sq-" + unit["id"]] = story["bq"]
     for key, text in data["answers"].items():
         english["e-" + key] = text
     for key, text in data["prompts"].items():

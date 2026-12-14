@@ -102,3 +102,28 @@
   .e-units { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .e-book { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Bangla help: a quieter line under the English it translates. */
+.e-bn { margin: 2px 0 6px; color: #6a5a9c; font-size: clamp(1.05rem, 2.4vw, 1.3rem); font-weight: 600; }
+.e-story-line .e-bn { display: block; margin: 2px 0 0; font-size: .8em; }
+.e-book-card .e-bn { margin: 0; font-size: 1rem; }
+/* First try at spelling or a sentence: the answer shows faintly to copy. */
+.e-ghost { margin: 4px 0 10px; color: #b9b2cf; font-size: clamp(1.4rem, 4vw, 2.1rem); font-weight: 800; letter-spacing: .06em; }
+.e-level { margin: 18px 0 8px; font-size: 1.15rem; color: var(--muted); }
+
+/* Place words: a small scene of who and the thing it is in, on, under… */
+.e-scene { position: relative; display: inline-block; width: 1.7em; height: 1.35em; vertical-align: middle; }
+.e-scene > span { position: absolute; line-height: 1; }
+.e-scene .thing { font-size: 1em; left: .35em; bottom: 0; }
+.e-scene .who { font-size: .55em; }
+.at-in .who { left: 1.05em; bottom: 1em; z-index: 0; }
+.at-in .thing { z-index: 1; }
+.at-on .who { left: 1.05em; bottom: 1em; }
+.at-on .thing { bottom: .05em; }
+.at-under .thing { bottom: .45em; }
+.at-under .who { left: 1.05em; bottom: 0; }
+.at-behind .who { left: 1.75em; bottom: .3em; z-index: 0; }
+.at-behind .thing { z-index: 1; }
+.at-front .who { left: 1.1em; bottom: -.05em; font-size: .5em; z-index: 1; }
+.at-next .thing { left: 0; font-size: .95em; }
+.at-next .who { left: 1.55em; bottom: 0; font-size: .65em; }

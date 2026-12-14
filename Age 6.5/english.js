@@ -1,9 +1,11 @@
 "use strict";
 
-// English for the six-and-a-half-year-old.
-// The child meets every word through a picture and English audio, never through a Bangla
-// translation, so the picture links straight to the English word. Bangla is used only for
-// short "how to play" instructions, which parents can switch off.
+// English for the six-and-a-half-year-old, who does not yet understand or read English.
+// Every word comes with a picture and English audio. While Bangla help is on, a new word is heard
+// English, Bangla, English ("cat… বিড়াল… cat") and sentences and stories get a Bangla translation
+// after the English. The help fades word by word: once a word is learned (right on three days)
+// only English is heard, so the picture ends up linked straight to the English word.
+// Questions in a game are asked in English first; the Bangla meaning comes only after a miss.
 
 const englishTasks = ["meet", "listen", "yesno", "spell", "sentence", "say", "family", "story"];
 const englishWords = {};
@@ -30,7 +32,7 @@ const english = (() => {
   const instructions = {
     meet: "Look, listen and say.", listen: "Listen and touch.", warm: "Do you remember?", yesno: "Yes or no?",
     spell: "Spell the word.", sentence: "Make the sentence.", say: "What is it? Say it in English.",
-    family: "Make a new word.", story: "Let's read a story."
+    family: "Make a new word.", story: "Let's read a story.", answer: "Listen and answer."
   };
   let session = null;
   let tab = "words";
@@ -63,6 +65,15 @@ const english = (() => {
   const pick = items => items[Math.floor(Math.random() * items.length)];
   const spellable = id => !englishUnitOf[id]?.phrases && /^[a-z]{2,6}$/.test(englishWords[id].en);
   const wordText = id => englishWords[id].en;
+  const talk = id => !!englishUnitOf[id]?.talk;
+  const kind = current => current.warm ? "warm" : current.type === "say" && talk(current.id) ? "answer" : current.type;
+
+  // Bangla help for one word: on, and the word not yet learned.
+  function helped(id, state = session?.state) {
+    return prefs.bangla && !((state || wordState())[id]?.level >= 3);
+  }
+  const banglaText = (text, show = true) => show && text ? `<p class="e-bn" lang="bn">${escapeText(text)}</p>` : "";
+  const tried = (task, id) => events().some(entry => entry.task === task && entry.word === id && entry.ok);
 
   function events() {
     return progress.filter(entry => entry.profile === "age65" && entry.kind === "english");
@@ -133,12 +144,13 @@ const english = (() => {
   function spellStep(id) {
     const letters = wordText(id).split("");
     const spare = shuffle("abcdefghijklmnoprstuw".split("").filter(letter => !letters.includes(letter))).slice(0, 2);
-    return { type: "spell", id, built: [], tiles: mixed([...letters, ...spare]).map(ch => ({ ch, used: false })) };
+    // The first time a word is spelled, its letters show faintly to copy.
+    return { type: "spell", id, built: [], copy: !tried("spell", id), tiles: mixed([...letters, ...spare]).map(ch => ({ ch, used: false })) };
   }
 
   function sentenceStep(id) {
     const parts = englishWords[id].line.split(" ");
-    return { type: "sentence", id, built: [], tiles: mixed(parts).map(ch => ({ ch, used: false })) };
+    return { type: "sentence", id, built: [], copy: !tried("sentence", id), tiles: mixed(parts).map(ch => ({ ch, used: false })) };
   }
 
   function familyStep(family, target) {
@@ -161,13 +173,14 @@ const english = (() => {
     const weak = seen.filter(id => state[id].level < 2).length;
     const fresh = englishOrder.filter(id => !state[id]);
     // Fewer new words while many are still shaky, but some progress every day unless the review pile is very big.
-    let count = due.length > 20 ? 0 : weak > 12 ? 2 : weak > 6 ? 3 : 4;
-    // Even in a heavy review stretch, two new words every third day keep the game moving forward.
+    let count = due.length > 30 ? 0 : weak > 12 ? 2 : weak > 6 ? 3 : 4;
+    // Even in a heavy review stretch, two new words every other day keep the game moving forward.
     const lastNew = events().filter(entry => entry.task === "meet").map(entry => entry.day).sort().at(-1);
-    if (!count && lastNew && addDays(lastNew, 3) <= now) count = 2;
+    if (!count && lastNew && addDays(lastNew, 2) <= now) count = 2;
     // New words come from one unit at a time, so a day's words belong together.
     const learn = fresh.filter(id => englishUnitOf[id] === englishUnitOf[fresh[0]]).slice(0, count);
-    let review = due.slice(0, learn.length ? 6 : 10);
+    // Review is mostly quick "listen and touch" rounds, so a day can take up to 10 (16 on a review-only day).
+    let review = due.slice(0, learn.length ? 10 : 16);
     if (!learn.length && !review.length) {
       review = seen.slice().sort((a, b) => state[a].level - state[b].level || state[a].last.localeCompare(state[b].last)).slice(0, 5);
     }
@@ -206,7 +219,7 @@ const english = (() => {
 
   function begin(mode, steps, extra = {}) {
     cancelVoice();
-    session = { mode, day: today(), steps, index: 0, intro: [], requeued: [], words: [], ...extra };
+    session = { mode, day: today(), steps, index: 0, intro: [], requeued: [], words: [], state: wordState(), ...extra };
     save();
     go("english");
     prompt(true);
@@ -223,7 +236,7 @@ const english = (() => {
       return begin("again", steps, { words: ids });
     }
     if (draft?.day === today() && !draft.done && validDraft(draft)) {
-      session = { ...draft, mode: "daily", intro: [] };
+      session = { ...draft, mode: "daily", intro: [], state: wordState() };
       go("english");
       return prompt(false);
     }
@@ -240,7 +253,7 @@ const english = (() => {
 
   function save() {
     if (session?.mode !== "daily") return;
-    const { mode, intro, ...rest } = session;
+    const { mode, intro, state, ...rest } = session;
     write(draftKey, rest);
   }
 
@@ -293,10 +306,17 @@ const english = (() => {
   }
 
   function core(current) {
-    if (current.type === "meet") return ["e-w-" + current.id, 500, "e-l-" + current.id, 500, "e-p-sayafter"];
-    if (current.type === "listen" || current.type === "spell" || current.type === "family") return ["e-w-" + current.id];
-    if (current.type === "yesno") return ["e-q-" + current.id];
-    if (current.type === "sentence") return ["e-l-" + current.id];
+    const id = current.id;
+    const help = helped(id);
+    if (current.type === "meet") {
+      return help ? ["e-w-" + id, 450, "eb-w-" + id, 450, "e-w-" + id, 700, "e-l-" + id, 450, "eb-l-" + id, 600, "e-p-sayafter"]
+        : ["e-w-" + id, 500, "e-l-" + id, 500, "e-p-sayafter"];
+    }
+    if (current.type === "listen" || current.type === "spell" || current.type === "family") return ["e-w-" + id];
+    if (current.type === "yesno") return ["e-q-" + id];
+    if (current.type === "sentence") return ["e-l-" + id, ...(help ? [450, "eb-l-" + id] : [])];
+    // A question from "About me": the child answers it in English.
+    if (current.type === "say" && talk(id)) return ["e-w-" + id, ...(help ? [450, "eb-w-" + id] : [])];
     return [];
   }
 
@@ -310,7 +330,7 @@ const english = (() => {
     if (current.type === "story") return readStory(current, [...start, ...introClips("story")]);
     current.ready = current.type === "say";
     render();
-    speakHere([...start, ...introClips(current.warm ? "warm" : current.type), ...core(current)], ready);
+    speakHere([...start, ...introClips(kind(current)), ...core(current)], ready);
   }
 
   function mark(current, ok, word = current.id) {
@@ -327,14 +347,19 @@ const english = (() => {
     render();
     // Story lines are spoken one by one so the line being read is highlighted.
     const clips = [...lead];
-    unit.story.lines.forEach((_, index) => clips.push(() => highlight(index), "e-s-" + unit.id + "-" + index, 450));
+    unit.story.lines.forEach((_, index) => {
+      clips.push(() => highlight(index), "e-s-" + unit.id + "-" + index, 450);
+      if (prefs.bangla) clips.push("eb-s-" + unit.id + "-" + index, 450);
+    });
     clips.push(() => highlight(-1));
     speakHere(clips, () => {
       current.phase = "quiz";
       render();
-      speakHere(["e-sq-" + unit.id], ready);
+      speakHere(storyQuestion(unit), ready);
     });
   }
+
+  const storyQuestion = unit => ["e-sq-" + unit.id, ...(prefs.bangla ? [400, "eb-sq-" + unit.id] : [])];
 
   function highlight(index) {
     main.querySelectorAll(".e-story-line").forEach(line => line.classList.toggle("reading", Number(line.dataset.line) === index));
@@ -390,7 +415,9 @@ const english = (() => {
       window.scrollTo(0, 0);
       return;
     }
-    if (action === "hear" && owns(englishWords, choice)) return speak(["e-w-" + choice, 350, "e-l-" + choice]);
+    if (action === "hear" && owns(englishWords, choice)) {
+      return speak(["e-w-" + choice, 350, ...(helped(choice) ? ["eb-w-" + choice, 350] : []), "e-l-" + choice]);
+    }
     if (action === "hear-word" && owns(englishWords, choice)) return speak(["e-w-" + choice]);
     if (action === "unit-play" && englishCourse.units.some(unit => unit.id === choice)) return begin("unit", planUnit(choice));
     if (action === "family-play") {
@@ -409,8 +436,10 @@ const english = (() => {
     if (!current) return;
     if (action === "next") return next();
     if (action === "replay") {
-      if (current.type === "story") return current.phase === "quiz" ? speakHere(["e-sq-" + current.unit], ready) : readStory(current);
-      if (current.type === "say") return speak(["e-w-" + current.id, 350, "e-l-" + current.id]);
+      if (current.type === "story") {
+        return current.phase === "quiz" ? speakHere(storyQuestion(englishCourse.units.find(item => item.id === current.unit)), ready) : readStory(current);
+      }
+      if (current.type === "say") return speak(talk(current.id) ? core(current) : ["e-w-" + current.id, 350, "e-l-" + current.id]);
       return speakHere(core(current), ready);
     }
     if (action === "line") {
@@ -418,7 +447,7 @@ const english = (() => {
       const index = Number(choice);
       if (unit && unit.story.lines[index]) {
         highlight(index);
-        speak(["e-s-" + unit.id + "-" + index], () => highlight(-1));
+        speak(["e-s-" + unit.id + "-" + index, ...(prefs.bangla ? [350, "eb-s-" + unit.id + "-" + index] : [])], () => highlight(-1));
       }
       return;
     }
@@ -426,18 +455,20 @@ const english = (() => {
     if (current.type !== "say" && (!current.ready || current.solved)) return;
     if (current.type === "listen" && action === "pick") {
       if (!current.options.includes(choice)) return;
-      if (choice === current.id) return answer(current, true, [pick(praise), 300, "e-l-" + current.id]);
+      const help = helped(current.id);
+      if (choice === current.id) return answer(current, true, [pick(praise), 300, "e-l-" + current.id, ...(help ? [350, "eb-l-" + current.id] : [])]);
       current.wrong = [...new Set([...(current.wrong || []), choice])];
       current.ready = false;
-      return answer(current, false, ["e-w-" + choice, 400, "e-p-again", 300, "e-w-" + current.id]);
+      // After a miss, Bangla help says what the word means.
+      return answer(current, false, ["e-w-" + choice, 400, "e-p-again", 300, "e-w-" + current.id, ...(help ? [350, "eb-w-" + current.id] : [])]);
     }
     if (current.type === "yesno" && action === "yesno") {
       const unit = englishUnitOf[current.id];
       const ok = (choice === "yes") === current.answer;
       current.choice = choice;
-      if (ok) return answer(current, true, ["e-" + (current.answer ? unit.yes : unit.no), 400, "e-w-" + current.pic]);
+      if (ok) return answer(current, true, ["e-" + (current.answer ? unit.yes : unit.no), 400, (unit.reply === "line" ? "e-l-" : "e-w-") + current.pic]);
       current.ready = false;
-      return answer(current, false, ["e-p-again", 300, "e-q-" + current.id]);
+      return answer(current, false, ["e-p-again", 300, "e-q-" + current.id, ...(helped(current.id) ? [350, "eb-w-" + current.id] : [])]);
     }
     if ((current.type === "spell" || current.type === "sentence") && action === "tile") {
       const tile = current.tiles[Number(choice)];
@@ -491,7 +522,8 @@ const english = (() => {
       if (action === "reveal") {
         current.revealed = true;
         render();
-        return speak(["e-w-" + current.id, 350, "e-l-" + current.id]);
+        return speak(talk(current.id) ? ["e-l-" + current.id, ...(helped(current.id) ? [350, "eb-l-" + current.id] : [])]
+          : ["e-w-" + current.id, 350, "e-l-" + current.id]);
       }
       if (action === "said" && current.revealed) {
         current.solved = true;
@@ -552,6 +584,11 @@ const english = (() => {
 
   function pic(id, size = "") {
     const word = englishWords[id];
+    // "@under:🐱:🪑" is a small scene: who, then the thing it is in, on, under… .
+    if (word.pic.startsWith("@")) {
+      const [where, who, thing] = word.pic.slice(1).split(":");
+      return `<span class="e-pic e-scene at-${where} ${size}" aria-hidden="true"><span class="thing">${thing}</span><span class="who">${who}</span></span>`;
+    }
     if (word.pic.startsWith("#")) {
       return `<span class="e-swatch ${size}" style="--swatch:${word.pic}" aria-hidden="true"></span>`;
     }
@@ -596,10 +633,11 @@ const english = (() => {
 
   function renderStep(current) {
     const word = englishWords[current.id];
-    const heading = `<p class="e-task">${instructions[current.warm ? "warm" : current.type]}</p>`;
+    const heading = `<p class="e-task">${instructions[kind(current)]}</p>`;
+    const help = helped(current.id);
     if (current.type === "meet") {
       return `${heading}<div class="e-card">${pic(current.id, "big")}
-        <p class="e-word">${escapeText(word.en)}</p><p class="e-line">${escapeText(word.line)}</p></div>
+        <p class="e-word">${escapeText(word.en)}</p>${banglaText(word.bn, help)}<p class="e-line">${escapeText(word.line)}</p>${banglaText(word.bl, help)}</div>
         <p class="voice-status">${current.ready ? "🗣 Now you say it!" : "🔈 Listen…"}</p>${controls(current, { nextReady: current.ready })}`;
     }
     if (current.type === "listen") {
@@ -609,7 +647,7 @@ const english = (() => {
         return `<button type="button" class="answer e-option ${state} ${hint}" data-action="eng-pick" data-choice="${id}"
           ${!current.ready || current.solved || current.wrong?.includes(id) ? "disabled" : ""} aria-label="${escapeText(englishWords[id].en)}">
           ${pic(id)}${current.solved && id === current.id || current.wrong?.includes(id) ? `<span class="e-label">${escapeText(englishWords[id].en)}</span>` : ""}</button>`;
-      }).join("")}</div>${current.solved ? `<p class="e-line">${escapeText(word.line)}</p>` : ""}${feedback(current)}${controls(current)}`;
+      }).join("")}</div>${current.solved ? `<p class="e-line">${escapeText(word.line)}</p>${banglaText(word.bl, help)}` : ""}${feedback(current)}${controls(current)}`;
     }
     if (current.type === "yesno") {
       const unit = englishUnitOf[current.id];
@@ -618,12 +656,14 @@ const english = (() => {
         <div class="e-yesno">${["yes", "no"].map(choice => `<button type="button" class="answer e-${choice}
           ${current.choice === choice ? (current.solved ? "hit" : "missed") : ""}" data-action="eng-yesno" data-choice="${choice}"
           ${!current.ready || current.solved ? "disabled" : ""}>${choice === "yes" ? "👍 Yes" : "👎 No"}</button>`).join("")}</div>
-        ${current.solved ? `<p class="e-line">${escapeText(reply)} <strong>${escapeText(englishWords[current.pic].en)}</strong>.</p>` : ""}
+        ${current.solved ? `<p class="e-line">${escapeText(reply)} ${unit.reply === "line" ? escapeText(englishWords[current.pic].line)
+          : `<strong>${escapeText(englishWords[current.pic].en)}</strong>.`}</p>` : ""}
         ${feedback(current)}${controls(current)}`;
     }
     if (current.type === "spell") {
       const target = word.en.split("");
       return `${heading}<div class="e-card small">${pic(current.id, "mid")}</div>
+        ${current.copy && !current.solved ? `<p class="e-ghost">${escapeText(word.en)}</p>` : ""}
         <div class="e-slots" aria-label="${current.built.length} of ${target.length} letters">${slots(target, current.built)}</div>
         <div class="e-tiles">${tiles(current, target)}</div>
         ${current.solved ? "" : `<p class="e-help">${navButton("🔤 Hear the letters", "eng-letters", current.ready ? "" : "disabled", "secondary")}</p>`}
@@ -631,19 +671,25 @@ const english = (() => {
     }
     if (current.type === "sentence") {
       const target = word.line.split(" ");
-      return `${heading}<div class="e-card small">${pic(current.id, "mid")}</div>
+      return `${heading}<div class="e-card small">${pic(current.id, "mid")}</div>${banglaText(word.bl, help)}
+        ${current.copy && !current.solved ? `<p class="e-ghost">${escapeText(word.line)}</p>` : ""}
         <div class="e-slots sentence">${slots(target, current.built)}</div>
         <div class="e-tiles">${tiles(current, target)}</div>${feedback(current)}${controls(current, { replay: "🔊 Hear the sentence" })}`;
     }
     if (current.type === "say") {
       const canRecord = !!(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
       const recordingNow = recorder?.state === "recording";
+      const asking = talk(current.id);
+      const answerText = current.revealed ? `<p class="e-line">${escapeText(word.line)}</p>${banglaText(word.bl, help)}` : `<p class="e-line muted">…</p>`;
+      const named = current.revealed ? `<p class="e-word">${escapeText(word.en)}</p><p class="e-line">${escapeText(word.line)}</p>`
+        : `<p class="e-line muted">${englishUnitOf[current.id].phrases ? "…" : "It is …"}</p>`;
       return `${heading}<div class="e-card">${pic(current.id, "big")}
-        ${current.revealed ? `<p class="e-word">${escapeText(word.en)}</p><p class="e-line">${escapeText(word.line)}</p>` : `<p class="e-line muted">It is …</p>`}</div>
+        ${asking ? `<p class="e-question">${escapeText(word.en)}</p>${banglaText(word.bn, help)}${answerText}` : named}</div>
         <div class="kid-controls">
           ${canRecord ? navButton(recordingNow ? "■ Stop" : "🎤 Record me", "eng-record", "", (recordingNow ? "primary " : "secondary ") + "kid-button e-record") : ""}
           ${current.recording ? navButton("▶ My voice", "eng-mine", "", "secondary kid-button") : ""}
-          ${navButton("🔊 Check", "eng-reveal", "", "secondary kid-button")}
+          ${asking ? navButton("🔊 Hear the question", "eng-replay", "", "secondary kid-button") : ""}
+          ${navButton(asking ? "💡 Example" : "🔊 Check", "eng-reveal", "", "secondary kid-button")}
           ${current.revealed && !current.solved ? navButton("😀 I said it!", "eng-said", "", "primary kid-button") : ""}
         </div>
         ${current.micError ? `<p class="voice-status">The microphone is not available. Just say it out loud!</p>` : ""}
@@ -666,12 +712,13 @@ const english = (() => {
       const story = unit.story;
       return `${heading}<h2 class="e-story-title">${unit.icon} ${escapeText(story.title)}</h2>
         <ol class="e-story">${story.lines.map(([text, art], index) => `<li class="e-story-line" data-line="${index}">
-          <button type="button" data-action="eng-line" data-choice="${index}"><span class="e-pic" aria-hidden="true">${art}</span><span>${escapeText(text)}</span></button></li>`).join("")}</ol>
-        ${current.phase === "quiz" ? `<div class="e-quiz"><p class="e-question">${escapeText(story.q)}</p>
+          <button type="button" data-action="eng-line" data-choice="${index}"><span class="e-pic" aria-hidden="true">${art}</span>
+          <span>${escapeText(text)}${prefs.bangla ? `<small class="e-bn" lang="bn">${escapeText(story.lines[index][2])}</small>` : ""}</span></button></li>`).join("")}</ol>
+        ${current.phase === "quiz" ? `<div class="e-quiz"><p class="e-question">${escapeText(story.q)}</p>${banglaText(story.bq, prefs.bangla)}
           <div class="e-options" style="--n:${story.options.length}">${story.options.map(id => {
             const state = current.solved && id === story.answer ? "hit" : current.wrong?.includes(id) ? "missed" : "";
             return `<button type="button" class="answer e-option ${state}" data-action="eng-pick" data-choice="${id}"
-              ${!current.ready || current.solved || current.wrong?.includes(id) ? "disabled" : ""}>${pic(id)}<span class="e-label">${escapeText(englishWords[id].en)}</span></button>`;
+              ${!current.ready || current.solved || current.wrong?.includes(id) ? "disabled" : ""}>${pic(id)}<span class="e-label">${escapeText(englishWords[id].tag || englishWords[id].en)}</span></button>`;
           }).join("")}</div></div>${feedback(current)}` : `<p class="voice-status">🔈 Listen and read with your finger.</p>`}
         ${controls(current, { replay: current.phase === "quiz" ? "🔊 Hear the question" : "🔊 Read it again" })}`;
     }
@@ -712,8 +759,11 @@ const english = (() => {
     return { learned, practising, total: englishOrder.length };
   }
 
+  const levelNames = { 1: "Level 1 · First words", 2: "Level 2 · Talking more" };
+
   function unitTiles(state) {
-    return `<div class="e-units">${englishCourse.units.map(unit => {
+    return [1, 2].map(level => `<h3 class="e-level">${levelNames[level]}</h3>
+      <div class="e-units">${englishCourse.units.filter(unit => unit.level === level).map(unit => {
       const ids = unit.words.map(word => word.id);
       const learned = ids.filter(id => state[id]?.level >= 3).length;
       const seen = ids.filter(id => state[id]).length;
@@ -721,7 +771,7 @@ const english = (() => {
         <span class="e-pic" aria-hidden="true">${unit.icon}</span><strong>${escapeText(unit.title)}</strong>
         <span class="e-meter" aria-label="${learned} of ${ids.length} learned"><i style="width:${Math.round(100 * learned / ids.length)}%"></i></span>
         <small>${seen ? `${learned} / ${ids.length} ⭐` : "New"}${storyDone(unit) ? " · 📖" : ""}</small></button>`;
-    }).join("")}</div>`;
+    }).join("")}</div>`).join("");
   }
 
   function renderHome() {
@@ -747,7 +797,7 @@ const english = (() => {
         <div class="daily-links">${navButton("▶ খেলা শুরু", "challenge-start", "", "primary")}
         <a class="button secondary" href="${href("shuffle")}" data-view="shuffle">🔀 এলোমেলো অক্ষর দেখে বলো</a></div></section>
       <div class="helper-strip" lang="bn"><strong>বড়দের জন্য</strong>
-        ${navButton(`বাংলা নির্দেশনা: ${prefs.bangla ? "চালু" : "বন্ধ"}`, "eng-bangla", `aria-pressed="${prefs.bangla}"`, "secondary")}
+        ${navButton(`বাংলা সাহায্য: ${prefs.bangla ? "চালু" : "বন্ধ"}`, "eng-bangla", `aria-pressed="${prefs.bangla}"`, "secondary")}
         <a href="${href("plan")}" data-view="plan">ইংরেজি শেখানোর নিয়ম</a>
         <a href="${href("progress")}" data-view="progress">অগ্রগতি</a>
         <a target="_blank" rel="noopener" href="Age%205/Teacher%20Voice/উৎস.html">কণ্ঠের উৎস</a></div>`;
@@ -781,7 +831,7 @@ const english = (() => {
         ${navButton("📖 " + escapeText(unit.story.title), "eng-story-play", `data-choice="${unit.id}"`, "secondary")}
         ${navButton("← All groups", "eng-tab", 'data-choice="words"', "secondary")}</div>
       <div class="e-book">${unit.words.map(word => `<button type="button" class="e-book-card ${state[word.id]?.level >= 3 ? "learned" : ""}" data-action="eng-hear" data-choice="${word.id}">
-        ${pic(word.id, "mid")}<strong>${escapeText(word.en)}</strong><span>${escapeText(word.line)}</span>
+        ${pic(word.id, "mid")}<strong>${escapeText(word.en)}</strong>${helped(word.id, state) ? `<small class="e-bn" lang="bn">${escapeText(word.bn)}</small>` : ""}<span>${escapeText(word.line)}</span>
         ${state[word.id]?.level >= 3 ? '<i aria-label="learned">⭐</i>' : ""}</button>`).join("")}</div></section>`;
   }
 
@@ -817,18 +867,20 @@ const english = (() => {
 
   function guide() {
     return `<section class="section panel e-guide"><h2>ইংরেজিতে ভাবতে শেখানো</h2>
-      <p>শিশু ইংরেজি শব্দ শুনে মনে মনে বাংলায় অনুবাদ করলে কথা বলতে দেরি হয়। তাই এই খেলায় প্রতিটি শব্দ আসে <strong>ছবি আর ইংরেজি শব্দ</strong> একসঙ্গে, মাঝে বাংলা অর্থ থাকে না। ছবি দেখলেই মাথায় ইংরেজি শব্দ আসবে, এটাই লক্ষ্য।</p>
+      <p>যে শিশু এখনো ইংরেজি বোঝে না বা পড়তে পারে না, তার জন্য শুরুতে বাংলা একটা সেতু। প্রতিটি নতুন শব্দ আসে <strong>ছবি আর ইংরেজি</strong> দিয়ে, মাঝে একবার বাংলা অর্থ: “cat… বিড়াল… cat”। শুরু আর শেষ দুটোই ইংরেজি, তাই মাথায় ইংরেজি শব্দটাই থেকে যায়।</p>
+      <p>এই বাংলা সাহায্য <strong>শব্দ ধরে ধরে কমে যায়</strong>: কোনো শব্দ তিন আলাদা দিনে ঠিক হলে সেটা “শেখা” হয়, তখন তার বাংলা আর শোনানো হয় না। ছবি দেখলেই সরাসরি ইংরেজি মনে আসবে, এটাই লক্ষ্য।</p>
       <ol class="plan-steps">
         <li><strong>প্রতিদিন ১০–১৫ মিনিট “Today's English”।</strong> প্রথমে পুরোনো শব্দ ফেরত আসে, তারপর ৪টি নতুন শব্দ: দেখা → শোনা → হ্যাঁ/না প্রশ্ন → বানান → বাক্য → মুখে বলা। ভুল হওয়া শব্দ পরের দিন আবার আসে। ঠিক হলে ১, ২, ৪, ৭, ১৪ দিন পরপর ফেরে।</li>
-        <li><strong>অর্থ বাংলায় বলে দেবেন না।</strong> “cat মানে বিড়াল” না বলে ছবি বা আসল জিনিস দেখিয়ে বলুন “Look, a cat!” শিশু না বুঝলে ইশারা করুন, অভিনয় করুন।</li>
+        <li><strong>প্রশ্ন আগে ইংরেজিতে।</strong> খেলার প্রশ্ন সবসময় আগে ইংরেজিতে আসে। ভুল হলে তবেই বাংলা অর্থ শোনায়, যাতে শিশু আগে ইংরেজি শুনে বোঝার চেষ্টা করে।</li>
+        <li><strong>পড়তে না পারলেও চলবে।</strong> বাক্য আর বানান প্রথমবার আসলে উপরে হালকা করে লেখা থাকে, দেখে দেখে সাজাবে। পরের বার নিজে থেকে। গল্প পড়ার সময় আঙুল দিয়ে লাইন ধরে শুনবে, ইংরেজির পরে বাংলা অনুবাদ শোনা যায়।</li>
+        <li><strong>লেভেল ১ (১০৪টি শব্দ, ১৩টি বিষয়), তারপর লেভেল ২।</strong> লেভেল ১-এর সব শব্দ দেখা হয়ে গেলে নিজে থেকেই লেভেল ২ শুরু হয়: নিজের কথা বলা (What is your name?), সারাদিনের কাজ, কোথায় আছে (in, on, under), উল্টো শব্দ, পেশা, আবহাওয়া ও ঋতু, রান্নাঘর, সুন্দরবনের প্রাণী। “Word book” থেকে যেকোনো বিষয় আগেও খেলা যায়।</li>
+        <li><strong>“About me” প্রশ্নের উত্তর মুখে।</strong> “How old are you?” শুনে শিশু নিজের উত্তর বলবে। প্রতিদিন বাসায়ও এই প্রশ্নগুলো ইংরেজিতে করুন।</li>
         <li><strong>পুরো বাক্যে কথা বলুন।</strong> শিশু “cat” বললে আপনি বলুন “Yes! It is a cat.” শিশু ভুল বললে (“I hungry”) বকবেন না, ঠিকটা আনন্দ নিয়ে বলুন: “Oh, you are hungry!”</li>
-        <li><strong>বাসায় ইংরেজি মুহূর্ত।</strong> খাবারের সময় “Water, please.” আর “Thank you!”; সকালে “Good morning!”; খেলায় “Touch your nose!” বা “Find something red!” শিশুকেও আপনাকে নির্দেশ দিতে দিন।</li>
-        <li><strong>বানান শব্দ-পরিবার দিয়ে।</strong> cat, hat, bat: শেষের অংশ একই, প্রথম অক্ষর বদলায়। চক বা কার্ডে একসঙ্গে বানান।</li>
-        <li><strong>গল্প আঙুল দিয়ে পড়া।</strong> একটি গ্রুপের সব শব্দ শেখা হলে তার ছোট গল্প খোলে। লাইনে চাপ দিলে সেই লাইন শোনা যায়।</li>
-        <li><strong>বাংলা নির্দেশনা।</strong> প্রথম দুই সপ্তাহ চালু রাখুন, খেলার নিয়ম বুঝতে সুবিধা হবে। তারপর হোম পাতায় বন্ধ করুন, পুরো খেলা ইংরেজিতে চলবে।</li>
+        <li><strong>বাসায় ইংরেজি মুহূর্ত।</strong> খাবারের সময় “Water, please.” আর “Thank you!”; সকালে “Good morning!”; খেলায় “Touch your nose!” বা “Where is the ball? Under the chair!”</li>
+        <li><strong>বাংলা সাহায্য কবে বন্ধ করবেন।</strong> হোম পাতার “বাংলা সাহায্য” বোতাম দিয়ে চালু/বন্ধ হয়। শিশু যখন ইংরেজি বাক্য শুনেই বুঝতে শুরু করবে (সাধারণত লেভেল ১ শেষে), তখন বন্ধ করে দেখুন। কষ্ট হলে আবার চালু করুন।</li>
       </ol>
-      <details class="teacher-prompt"><summary>শব্দের তালিকা ও অর্থ (শুধু বড়দের জন্য)</summary>
-        ${englishCourse.units.map(unit => `<h3>${unit.icon} <span lang="en">${escapeText(unit.title)}</span> · ${unit.bn}</h3>
+      <details class="teacher-prompt"><summary>শব্দের তালিকা ও অর্থ</summary>
+        ${englishCourse.units.map(unit => `<h3>${unit.icon} <span lang="en">${escapeText(unit.title)}</span> · ${unit.bn} · লেভেল ${countBn(unit.level)}</h3>
           <p>${unit.words.map(word => `<span lang="en">${escapeText(word.en)}</span> = ${escapeText(word.bn)}`).join(" · ")}</p>`).join("")}
       </details></section>`;
   }
